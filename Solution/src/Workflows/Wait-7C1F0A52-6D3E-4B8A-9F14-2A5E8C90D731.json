@@ -1,0 +1,268 @@
+{
+  "properties": {
+    "connectionReferences": {},
+    "definition": {
+      "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+      "contentVersion": "1.0.0.0",
+      "parameters": {
+        "$authentication": {
+          "defaultValue": {},
+          "type": "SecureObject"
+        }
+      },
+      "triggers": {
+        "manual": {
+          "type": "Request",
+          "kind": "PowerAppV2",
+          "inputs": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "title": "Sec",
+                  "type": "number",
+                  "x-ms-dynamically-added": true,
+                  "description": "待機秒数を入力してください (1 ～ 30 の整数)",
+                  "x-ms-content-hint": "NUMBER"
+                }
+              },
+              "required": [
+                "number"
+              ]
+            }
+          }
+        }
+      },
+      "actions": {
+        "開始時刻": {
+          "runAfter": {},
+          "type": "Compose",
+          "inputs": "@utcNow()"
+        },
+        "入力の確認": {
+          "runAfter": {
+            "開始時刻": [
+              "Succeeded"
+            ]
+          },
+          "type": "If",
+          "description": "1 ～ 30 の整数だけを受け付ける。30 秒を超えると、呼び出し元が応答を待ちきれないことがある",
+          "expression": {
+            "and": [
+              {
+                "greaterOrEquals": [
+                  "@coalesce(triggerBody()?['number'], -1)",
+                  1
+                ]
+              },
+              {
+                "lessOrEquals": [
+                  "@coalesce(triggerBody()?['number'], -1)",
+                  30
+                ]
+              },
+              {
+                "equals": [
+                  "@mod(coalesce(triggerBody()?['number'], -1), 1)",
+                  0
+                ]
+              }
+            ]
+          },
+          "actions": {
+            "待機": {
+              "runAfter": {},
+              "type": "Scope",
+              "actions": {
+                "待ち時間": {
+                  "runAfter": {},
+                  "type": "Wait",
+                  "inputs": {
+                    "interval": {
+                      "count": "@int(coalesce(triggerBody()?['number'], -1))",
+                      "unit": "Second"
+                    }
+                  }
+                },
+                "終了時刻": {
+                  "runAfter": {
+                    "待ち時間": [
+                      "Succeeded"
+                    ]
+                  },
+                  "type": "Compose",
+                  "inputs": "@utcNow()"
+                }
+              }
+            },
+            "PowerApp_または_Flow_に応答する": {
+              "runAfter": {
+                "待機": [
+                  "Succeeded"
+                ]
+              },
+              "type": "Response",
+              "kind": "PowerApp",
+              "inputs": {
+                "statusCode": 200,
+                "body": {
+                  "sec": "@coalesce(triggerBody()?['number'], -1)",
+                  "elapsed": "@div(div(sub(ticks(outputs('終了時刻')), ticks(outputs('開始時刻'))), 10000), float('1000'))",
+                  "started": "@{outputs('開始時刻')}",
+                  "finished": "@{outputs('終了時刻')}",
+                  "message": ""
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sec": {
+                      "title": "Sec",
+                      "x-ms-dynamically-added": true,
+                      "type": "number"
+                    },
+                    "elapsed": {
+                      "title": "elapsed",
+                      "x-ms-dynamically-added": true,
+                      "type": "number"
+                    },
+                    "started": {
+                      "title": "started",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "finished": {
+                      "title": "finished",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "message": {
+                      "title": "message",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "失敗を応答する": {
+              "runAfter": {
+                "待機": [
+                  "Failed",
+                  "TimedOut"
+                ]
+              },
+              "type": "Response",
+              "kind": "PowerApp",
+              "inputs": {
+                "statusCode": 500,
+                "body": {
+                  "sec": "@coalesce(triggerBody()?['number'], -1)",
+                  "elapsed": "@div(div(sub(ticks(utcNow()), ticks(outputs('開始時刻'))), 10000), float('1000'))",
+                  "started": "@{outputs('開始時刻')}",
+                  "finished": "@{utcNow()}",
+                  "message": "待機に失敗しました。"
+                },
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sec": {
+                      "title": "Sec",
+                      "x-ms-dynamically-added": true,
+                      "type": "number"
+                    },
+                    "elapsed": {
+                      "title": "elapsed",
+                      "x-ms-dynamically-added": true,
+                      "type": "number"
+                    },
+                    "started": {
+                      "title": "started",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "finished": {
+                      "title": "finished",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    },
+                    "message": {
+                      "title": "message",
+                      "x-ms-dynamically-added": true,
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "失敗で終了する": {
+              "runAfter": {
+                "失敗を応答する": [
+                  "Succeeded",
+                  "Failed"
+                ]
+              },
+              "type": "Terminate",
+              "inputs": {
+                "runStatus": "Failed",
+                "runError": {
+                  "message": "待機に失敗しました。"
+                }
+              }
+            }
+          },
+          "else": {
+            "actions": {
+              "入力の誤りを応答する": {
+                "runAfter": {},
+                "type": "Response",
+                "kind": "PowerApp",
+                "inputs": {
+                  "statusCode": 400,
+                  "body": {
+                    "sec": "@coalesce(triggerBody()?['number'], -1)",
+                    "elapsed": "@div(div(sub(ticks(utcNow()), ticks(outputs('開始時刻'))), 10000), float('1000'))",
+                    "started": "@{outputs('開始時刻')}",
+                    "finished": "@{utcNow()}",
+                    "message": "待機秒数には 1 ～ 30 の整数を指定してください。"
+                  },
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "sec": {
+                        "title": "Sec",
+                        "x-ms-dynamically-added": true,
+                        "type": "number"
+                      },
+                      "elapsed": {
+                        "title": "elapsed",
+                        "x-ms-dynamically-added": true,
+                        "type": "number"
+                      },
+                      "started": {
+                        "title": "started",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "finished": {
+                        "title": "finished",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      },
+                      "message": {
+                        "title": "message",
+                        "x-ms-dynamically-added": true,
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "outputs": {}
+    }
+  },
+  "schemaVersion": "1.0.0.0"
+}
